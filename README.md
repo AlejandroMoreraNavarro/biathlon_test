@@ -48,3 +48,32 @@ Hypothèses
 Effets linéaires dans le logit, additifs, identiques pour tous les athlètes.
 Vent : valeur à la station de tir, linéaire, sans direction, sans rafales.
 Balles sans setup_s ou hr_pre_pct écartées (hypothèse : manquant sans lien avec le résultat).
+
+
+
+scripts/modele_course.py : temps de course et fautes attendus
+
+Rôle. Pour un athlète, un format et un vent, donner le temps de course et les fautes attendus, et mesurer l'effet de deux leviers : la vitesse en boucle (x) et le temps d'installation au tir (ds). C'est le simulateur de stratégie utilisé par optim_course.py.
+
+Commande. python scripts/modele_course.py (validation + tableau Åkerman). Import : import modele_course as MC (lit les CSV au chargement).
+
+Prérequis, dans l'ordre. donnees_par_shot.py → shots_features.parquet ; hr_dynamic.py → loops2.parquet ; modele_tir.py (importé).
+
+Entrées. candidate/data/{races,results,athletes}.csv, timeseries/R*.parquet, loops2.parquet, shots_features.parquet. Sortie. Rapport console ; build() renvoie le dictionnaire de modèles M, course_time(M, …) le temps attendu.
+
+Briques (estimées par build())
+Ski : log(temps de ski / distance) ~ athlète + course, par format. Niveau de base = moyenne des effets course ; SD résiduelle = « forme du jour ».
+Pas de tir : durée médiane par athlète × format × position (repli : médiane format × position). Pénalités (hors individuelle) : a s par passage pénalisé + b s par faute ; individuelle : 60 s par faute.
+FC ~ vitesse : effet d'un gain de log-vitesse sur 3 fenêtres (60 dernières s, 60-120 s, reste de la boucle) sur la FC de fin de boucle et la FC moyenne ; deux spécifications A et B (voir hr_dynamic.py).
+Tir : modele_tir.predict_hit, avec setup_s + ds et une FC avant tir décalée de dhr_end.
+course_time
+
+temps = ski(base + athlète) − gain de vitesse + temps au pas de tir + pénalités attendues. Fautes attendues par passage = 5 × (1 − p) ; P(passage pénalisé) = 1 − p⁵. Le Monte-Carlo (n_mc > 0) tire les fautes (binomiale) et la forme du jour (log-normale).
+
+Validation
+Identité de temps : ski + pas de tir + pénalités (+ 60 s/faute en individuelle) doit valoir time_s.
+FC ~ vitesse hors échantillon (train étapes ≤ 7, test ≥ 8) : R² intra.
+Temps de course hors échantillon : RMSE du modèle contre la moyenne historique de l'athlète (écarts à la moyenne de la course).
+Hypothèse fixée à la main (non estimées)
+
+HR_BOUT_SLOPE = 0.10 : la hausse de FC de fin de boucle croît jusqu'à +10 % entre le 1er et le dernier tir. Aucune donnée ne la valide.
