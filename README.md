@@ -19,3 +19,32 @@ Régression de hr_end sur lw0..lw3 et hr_start, erreurs-types clusterisées par 
 Spec A : effets fixes (course × boucle) et athlète.
 Spec B : variables centrées par athlète × course, effets fixes (course × boucle).
 Conversion : coût en s/bpm = L / b (L = durée de la fenêtre, b = pente en bpm par unité de log-vitesse). IC par inversion de l'IC de b ; borne haute infinie si l'IC de b contient 0.
+
+
+
+scripts/modele_tir.py : probabilité de toucher par balle
+
+Rôle. Estimer P(touche) en fonction de l'athlète, de la position, du passage, du format, du vent à la station et de deux écarts intra-athlète (temps d'installation, FC des 10 s avant l'arrivée au pas de tir). Fournit predict_hit() à modele_course.py et les niveaux d'athlète au simulateur.
+
+Commande. python scripts/modele_tir.py Déterministe. Import : from modele_tir import load_model, predict_hit.
+
+Entrée. shots_features.parquet (une ligne par balle : race_id, athlete_id, stage, bout, position, format, station_wind_ms, setup_s, hr_pre_pct, hit). Produit par scripts/donnees_par_shot.py, à lancer avant.
+
+Sorties. modele_tir.json (coefficients, moyennes par athlète pour le centrage, niveau et SE par athlète) et un rapport console (validation, coefficients, SE iid vs clusterisées).
+
+Modèle
+
+hit ~ C(athlète) + C(position) + bout + C(format) + vent + setup_c + hr_c (logit).
+
+setup_c = setup_s − moyenne de l'athlète, hr_c = hr_pre_pct − moyenne de l'athlète : on lit des variations intra-athlète.
+setup_s = temps entre l'arrivée au pas de tir et la 1re balle. hr_pre_pct = FC moyenne des 10 s avant l'arrivée au pas de tir (donc fin de boucle, pas le moment du tir) / FC max du test. La FC au moment du tir (hr_shot) existe dans le parquet mais n'est pas utilisée.
+bout est linéaire (1-based). position et format sont des catégories ; les références valent 0 dans predict_hit, qui refuse donc toute position ou tout format inconnu.
+Le niveau d'athlète du JSON correspond à bout = 0, position et format de référence, vent 0, setup_c = hr_c = 0.
+Validation
+
+Découpe temporelle : train = étapes ≤ 7, test = étapes ≥ 8 (athlètes vus au train), centrage calculé sur le train seul. Comparaison au modèle « athlète seul » : log-loss, Brier, AUC, calibration moyenne, PR-AUC des ratés, taux de ratés par décile de risque, erreur sur les fautes par passage. Contrôle : predict_hit manuel = statsmodels (200 balles).
+
+Hypothèses
+Effets linéaires dans le logit, additifs, identiques pour tous les athlètes.
+Vent : valeur à la station de tir, linéaire, sans direction, sans rafales.
+Balles sans setup_s ou hr_pre_pct écartées (hypothèse : manquant sans lien avec le résultat).
