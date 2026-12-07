@@ -26,7 +26,7 @@ FORMATS = ["individual", "sprint", "pursuit", "mass_start"]
 SPECS = ["A", "B"]
 WIND = MC.WIND_FINAL
 
-DS_VALUES = np.arange(-3.0, 3.01, 1.0)      # variation du setup (s par passage)
+DS_VALUES = np.arange(-4.0, 4.01, 1.0)      # variation du setup (s par passage)
 X_MIN, X_MAX_MAIN, X_STEP = -0.02, 0.02, 0.01   # grille d'allure (log-vitesse)
 X_MAX_SENSITIVITY = [0.01, 0.02, 0.03]
 
