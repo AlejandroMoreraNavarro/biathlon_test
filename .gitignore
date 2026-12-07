@@ -13,4 +13,6 @@ outputs/
 *.onnx
 *.mp4
 *.avi
+*.csv
+*.parquet
 .DS_Store
