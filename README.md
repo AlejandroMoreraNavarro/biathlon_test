@@ -77,3 +77,28 @@ Temps de course hors échantillon : RMSE du modèle contre la moyenne historique
 Hypothèse fixée à la main (non estimées)
 
 HR_BOUT_SLOPE = 0.10 : la hausse de FC de fin de boucle croît jusqu'à +10 % entre le 1er et le dernier tir. Aucune donnée ne la valide.
+
+scripts/optim_course.py : optimisation allure × temps d'installation
+
+Rôle. Pour chaque format (R37 à R40) et chaque spécification FC (A, B), chercher la combinaison allure / setup qui minimise le temps attendu d'Åkerman, sous une contrainte de FC. Produit les chiffres qui alimentent les conseils.
+
+Commande. python scripts/optim_course.py (après hr_dynamic.py, donnees_par_shot.py). Entrées. Modèles de modele_course.build(). Sorties. optim_course_results.csv (grille principale), optim_course_sensitivity.csv (sensibilité), rapport console.
+
+Méthode
+Variables : x0, x1, x2 = gains de log-vitesse sur (60 dernières s, 60-120 s, reste de la boucle), identiques sur toutes les boucles ; ds = variation du setup par passage.
+Grille : x de −0,02 à +0,02 par pas de 0,01 (5³ combinaisons), ds de −3 à +3 s par pas de 1 s (7 valeurs) : 875 stratégies par format et spécification.
+Objectif : minimiser course_time(...)["time"] (vent prévu de chaque course).
+Contrainte : FC moyenne de ski prédite ≤ plafond P95 de l'athlète (hr_ski_ok) ; les stratégies rejetées sont comptées.
+Sensibilité : même recherche avec x_max = 0,01 / 0,02 / 0,03.
+Contrôles affichés : optimum sur une frontière de grille ; setup optimisé hors plage P1-P99 observée.
+Lecture des sorties
+
+delta_time (s) et delta_faults sont des différences par rapport à la stratégie de référence (x = 0, ds = 0, c'est-à-dire l'allure et le setup moyens de l'athlète). dhr = variation de FC au tir en bpm.
+
+Limites (à assumer)
+Optima aux bords de grille par construction : plus la grille est large, plus l'optimum s'éloigne. Le modèle est monotone dans l'effort, donc « effort max » n'est pas un résultat, c'est une limite de la grille. Lire la sensibilité à x_max, pas l'optimum seul.
+Extrapolation : les valeurs de x et de ds aux extrémités sortent de la zone où les effets ont été estimés (vérifier la plage de setup affichée).
+Effets observationnels, non causaux : FC → tir, setup → tir, vitesse → FC.
+Contrainte de FC grossière : plafond = P95 de quelques moyennes par course, uniquement sur la FC moyenne de ski ; rien sur la fatigue ni sur la FC de fin de boucle.
+Stratégie uniforme : mêmes x sur toutes les boucles et même ds à chaque passage ; pas de modèle d'allure sur le profil du Col des Aiguilles.
+Pas d'incertitude : optimum déterministe, sans intervalle (spécification A vs B = seule mesure de robustesse).
