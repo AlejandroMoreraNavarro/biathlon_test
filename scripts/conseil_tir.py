@@ -47,8 +47,8 @@ def save_side_by_side_curves(
     plt.rcParams["axes.edgecolor"] = "#CBD5E1"
     plt.rcParams["axes.linewidth"] = 0.8
 
-    fig, (ax_hr, ax_setup) = plt.subplots(1, 2, figsize=(12.2, 5.0), sharey=True)
-    fig.subplots_adjust(top=0.77, bottom=0.18, left=0.08, right=0.97, wspace=0.14)
+    fig, (ax_hr, ax_setup) = plt.subplots(1, 2, figsize=(12.2, 5.4), sharey=True)
+    fig.subplots_adjust(top=0.70, bottom=0.17, left=0.08, right=0.97, wspace=0.14)
 
     all_p = np.concatenate([p_vs_hr, p_vs_setup]) * 100.0
     p_min = max(0.0, float(np.floor((np.min(all_p) - 2.0) / 2.0) * 2.0))
@@ -61,7 +61,6 @@ def save_side_by_side_curves(
     ax_hr.grid(True, linestyle=":", alpha=0.5, color="#94A3B8", zorder=0)
 
     for x_val, y_val in zip(hr_grid, y_hr):
-        offset_y = 0.55 if x_val <= 0 else -1.15
         ax_hr.annotate(
             f"{y_val:.1f}%",
             (x_val, y_val),
@@ -73,7 +72,12 @@ def save_side_by_side_curves(
             color="#0F172A",
         )
 
-    ax_hr.set_title("Selon la FC à l'arrivée au tir\n(à temps d'installation habituel)", fontsize=10.5, fontweight="bold", pad=10)
+    ax_hr.set_title(
+        "Selon la FC à l'arrivée au tir\n(à temps d'installation habituel)",
+        fontsize=10.2,
+        fontweight="bold",
+        pad=10,
+    )
     ax_hr.set_xlabel("Écart de FC pré-tir vs habituel (bpm)", fontsize=9.5, color="#1E293B", labelpad=6)
     ax_hr.set_ylabel("Probabilité moyenne de toucher par balle (%)", fontsize=9.5, color="#1E293B")
     ax_hr.set_ylim(p_min, p_max)
@@ -98,7 +102,12 @@ def save_side_by_side_curves(
             color="#0F172A",
         )
 
-    ax_setup.set_title("Selon le temps d'installation au tir\n(à FC pré-tir habituelle)", fontsize=10.5, fontweight="bold", pad=10)
+    ax_setup.set_title(
+        "Selon le temps d'installation au tir\n(à FC pré-tir habituelle)",
+        fontsize=10.2,
+        fontweight="bold",
+        pad=10,
+    )
     ax_setup.set_xlabel("Écart de temps d'installation vs habituel (s)", fontsize=9.5, color="#1E293B", labelpad=6)
     ax_setup.set_ylim(p_min, p_max)
     ax_setup.spines["top"].set_visible(False)
@@ -113,7 +122,7 @@ def save_side_by_side_curves(
     )
     fig.text(
         0.08,
-        0.84,
+        0.86,
         f"Repères habituels : FC pré-tir = {hr0:.0f} bpm (0 bpm)  |  Installation avant 1re balle = {setup0:.1f} s (0 s).",
         fontsize=9.5,
         color="#475569",
