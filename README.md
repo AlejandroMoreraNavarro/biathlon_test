@@ -1,104 +1,211 @@
-scripts : 
+# Projet biathlon : stratégie de course pour Alvar Åkerman (ATH426)
 
-scripts/hr_dynamic.py : dynamique vitesse → fréquence cardiaque
+Test technique pour un staff de performance en biathlon. L'objectif est de construire une stratégie pour Alvar Åkerman, 13e du classement général avec 936 points, à 38 points du top 10.
 
-Rôle. Mesurer, sur les boucles de ski, combien de bpm coûte un surcroît de vitesse, et à quel moment de la boucle il pèse le plus. Sert de brique « FC ~ vitesse » pour modele_course.py.
+La semaine finale comprend quatre courses au Col des Aiguilles (1 610 m) :
 
-Commande. python scripts/hr_dynamic.py [--data candidate/data] [--out loops2.parquet] Déterministe (pas d'aléatoire). Chemins indépendants du dossier courant.
+- R37 : Individuelle 20 km
+- R38 : Sprint 10 km
+- R39 : Poursuite 12,5 km
+- R40 : Mass Start 15 km
 
-Entrées. candidate/data/races.csv (format de course) et candidate/data/timeseries/R*.parquet (1 Hz : athlete_id, t_s, sector, gps_speed_ms, hr_bpm).
+L'objectif proposé est de terminer la saison dans le top 10 du classement général. Compte tenu de la situation initiale, le projet cherche également à identifier des leviers concrets permettant d'améliorer les performances et les points marqués, même si cet objectif n'est pas atteint.
 
-Sorties. loops2.parquet (une ligne par boucle conservée) et un rapport console (pentes par format, spec A et B).
+## 1. Approche
 
-Méthode
-FC hors [30 ; 220] bpm mise à NaN. Segments = suites de secteurs identiques, par athlète.
-Boucle de ski conservée si durée ≥ 240 s et ≥ 70 % de vitesses GPS valides par fenêtre. Dernière boucle de la course retirée (finit à l'arrivée, pas au pas de tir).
-Quatre fenêtres de vitesse : v0 = dernière minute, v1, v2 = minutes précédentes, v3 = reste de la boucle. FC de début = moyenne des 10 premières s, FC de fin = moyenne des 10 dernières s.
-Vitesse relative lw_k = log-vitesse moins la moyenne du peloton sur la même boucle de la même course et la même fenêtre. Ceci neutralise profil, neige, vent commun.
-Régression de hr_end sur lw0..lw3 et hr_start, erreurs-types clusterisées par course :
-Spec A : effets fixes (course × boucle) et athlète.
-Spec B : variables centrées par athlète × course, effets fixes (course × boucle).
-Conversion : coût en s/bpm = L / b (L = durée de la fenêtre, b = pente en bpm par unité de log-vitesse). IC par inversion de l'IC de b ; borne haute infinie si l'IC de b contient 0.
+Le projet repose sur quatre scripts principaux qui analysent les données historiques, modélisent les performances et recherchent une stratégie de course.
 
+L'optimisation porte principalement sur deux leviers :
 
+- **L'allure de ski** : variation de la vitesse sur différentes portions de la boucle.
+- **Le temps d'installation au tir** : temps consacré à la préparation avant la première balle.
 
-scripts/modele_tir.py : probabilité de toucher par balle
+L'objectif du simulateur est de minimiser le temps de course attendu, sous une contrainte de fréquence cardiaque.
 
-Rôle. Estimer P(touche) en fonction de l'athlète, de la position, du passage, du format, du vent à la station et de deux écarts intra-athlète (temps d'installation, FC des 10 s avant l'arrivée au pas de tir). Fournit predict_hit() à modele_course.py et les niveaux d'athlète au simulateur.
+**Résultat principal :** les simulations prédisent des gains de 31 à 61 secondes selon le format. Ils proviennent principalement de l'augmentation de l'allure. Les résultats restent théoriques et les stratégies optimales se situent aux limites de la grille testée.
 
-Commande. python scripts/modele_tir.py Déterministe. Import : from modele_tir import load_model, predict_hit.
+## 2. Données
 
-Entrée. shots_features.parquet (une ligne par balle : race_id, athlete_id, stage, bout, position, format, station_wind_ms, setup_s, hr_pre_pct, hit). Produit par scripts/donnees_par_shot.py, à lancer avant.
+Les principales sources utilisées sont :
 
-Sorties. modele_tir.json (coefficients, moyennes par athlète pour le centrage, niveau et SE par athlète) et un rapport console (validation, coefficients, SE iid vs clusterisées).
+| Fichier | Contenu |
+|---|---|
+| `races.csv` | Formats, étapes, distances et conditions météorologiques |
+| `results.csv` | Résultats, temps et fautes par passage |
+| `athletes.csv` | Caractéristiques des athlètes et données physiologiques |
+| `shots.csv` | Résultats détaillés de chaque balle |
+| `timeseries/R*.parquet` | Séries temporelles à 1 Hz : vitesse GPS, fréquence cardiaque et secteur |
 
-Modèle
+Les données couvrent les 36 courses de la saison régulière et l'ensemble des athlètes disponibles.
 
-hit ~ C(athlète) + C(position) + bout + C(format) + vent + setup_c + hr_c (logit).
+Quelques chiffres :
+- 5 689 boucles de ski initialement extraites.
+- 5 575 boucles conservées après filtrage.
+- 6 440 passages au tir.
+- Åkerman a participé à 9 individuelles, 9 sprints, 9 poursuites et 8 Mass Starts.
 
-setup_c = setup_s − moyenne de l'athlète, hr_c = hr_pre_pct − moyenne de l'athlète : on lit des variations intra-athlète.
-setup_s = temps entre l'arrivée au pas de tir et la 1re balle. hr_pre_pct = FC moyenne des 10 s avant l'arrivée au pas de tir (donc fin de boucle, pas le moment du tir) / FC max du test. La FC au moment du tir (hr_shot) existe dans le parquet mais n'est pas utilisée.
-bout est linéaire (1-based). position et format sont des catégories ; les références valent 0 dans predict_hit, qui refuse donc toute position ou tout format inconnu.
-Le niveau d'athlète du JSON correspond à bout = 0, position et format de référence, vent 0, setup_c = hr_c = 0.
-Validation
+Les courses de la semaine finale ne disposent pas de données réelles : les simulations utilisent les prévisions météorologiques et les caractéristiques des parcours fournies.
 
-Découpe temporelle : train = étapes ≤ 7, test = étapes ≥ 8 (athlètes vus au train), centrage calculé sur le train seul. Comparaison au modèle « athlète seul » : log-loss, Brier, AUC, calibration moyenne, PR-AUC des ratés, taux de ratés par décile de risque, erreur sur les fautes par passage. Contrôle : predict_hit manuel = statsmodels (200 balles).
+## 3. Reproduire le projet
 
-Hypothèses
-Effets linéaires dans le logit, additifs, identiques pour tous les athlètes.
-Vent : valeur à la station de tir, linéaire, sans direction, sans rafales.
-Balles sans setup_s ou hr_pre_pct écartées (hypothèse : manquant sans lien avec le résultat).
+Toutes les commandes sont à lancer depuis la racine du dépôt.
 
+```bash
+pip install -r requirements.txt
 
+python scripts/donnees_par_shot.py
+python scripts/hr_dynamic.py
+python scripts/modele_tir.py
+python scripts/modele_course.py
+python scripts/optim_course.py
+python scripts/rapport_strategie.py
+```
 
-scripts/modele_course.py : temps de course et fautes attendus
+Les scripts sont exécutés dans cet ordre car certains utilisent les fichiers générés par les précédents.
 
-Rôle. Pour un athlète, un format et un vent, donner le temps de course et les fautes attendus, et mesurer l'effet de deux leviers : la vitesse en boucle (x) et le temps d'installation au tir (ds). C'est le simulateur de stratégie utilisé par optim_course.py.
+### Principaux fichiers générés
 
-Commande. python scripts/modele_course.py (validation + tableau Åkerman). Import : import modele_course as MC (lit les CSV au chargement).
+| Fichier | Description |
+|---|---|
+| `shots_features.parquet` | Données enrichies pour l'analyse du tir |
+| `loops2.parquet` | Données agrégées par boucle de ski |
+| `modele_tir.json` | Paramètres du modèle de probabilité de réussite |
+| `optim_course_results.csv` | Résultats de l'optimisation |
+| `optim_course_sensitivity.csv` | Analyse de sensibilité |
+| `rapport_strategie.txt` | Synthèse textuelle des recommandations |
 
-Prérequis, dans l'ordre. donnees_par_shot.py → shots_features.parquet ; hr_dynamic.py → loops2.parquet ; modele_tir.py (importé).
+Les scripts utilisent des graines fixes pour les parties comportant de l'aléatoire.
 
-Entrées. candidate/data/{races,results,athletes}.csv, timeseries/R*.parquet, loops2.parquet, shots_features.parquet. Sortie. Rapport console ; build() renvoie le dictionnaire de modèles M, course_time(M, …) le temps attendu.
+## 4. Description des scripts
 
-Briques (estimées par build())
-Ski : log(temps de ski / distance) ~ athlète + course, par format. Niveau de base = moyenne des effets course ; SD résiduelle = « forme du jour ».
-Pas de tir : durée médiane par athlète × format × position (repli : médiane format × position). Pénalités (hors individuelle) : a s par passage pénalisé + b s par faute ; individuelle : 60 s par faute.
-FC ~ vitesse : effet d'un gain de log-vitesse sur 3 fenêtres (60 dernières s, 60-120 s, reste de la boucle) sur la FC de fin de boucle et la FC moyenne ; deux spécifications A et B (voir hr_dynamic.py).
-Tir : modele_tir.predict_hit, avec setup_s + ds et une FC avant tir décalée de dhr_end.
-course_time
+### `donnees_par_shot.py` — Préparation des données de tir
 
-temps = ski(base + athlète) − gain de vitesse + temps au pas de tir + pénalités attendues. Fautes attendues par passage = 5 × (1 − p) ; P(passage pénalisé) = 1 − p⁵. Le Monte-Carlo (n_mc > 0) tire les fautes (binomiale) et la forme du jour (log-normale).
+Construit une table contenant une ligne par balle tirée.
 
-Validation
-Identité de temps : ski + pas de tir + pénalités (+ 60 s/faute en individuelle) doit valoir time_s.
-FC ~ vitesse hors échantillon (train étapes ≤ 7, test ≥ 8) : R² intra.
-Temps de course hors échantillon : RMSE du modèle contre la moyenne historique de l'athlète (écarts à la moyenne de la course).
-Hypothèse fixée à la main (non estimées)
+Les variables ajoutées comprennent notamment :
+- Le temps d'installation avant la première balle.
+- La fréquence cardiaque moyenne des 10 secondes précédant l'arrivée au pas de tir, rapportée à la FC maximale.
+- Les informations relatives à l'athlète, à la course et au passage.
 
-HR_BOUT_SLOPE = 0.10 : la hausse de FC de fin de boucle croît jusqu'à +10 % entre le 1er et le dernier tir. Aucune donnée ne la valide.
+**Sortie :** `shots_features.parquet`.
 
-scripts/optim_course.py : optimisation allure × temps d'installation
+### `hr_dynamic.py` — Dynamique cardiaque
 
-Rôle. Pour chaque format (R37 à R40) et chaque spécification FC (A, B), chercher la combinaison allure / setup qui minimise le temps attendu d'Åkerman, sous une contrainte de FC. Produit les chiffres qui alimentent les conseils.
+Étudie la relation entre la vitesse de ski et la fréquence cardiaque à la fin d'une boucle.
 
-Commande. python scripts/optim_course.py (après hr_dynamic.py, donnees_par_shot.py). Entrées. Modèles de modele_course.build(). Sorties. optim_course_results.csv (grille principale), optim_course_sensitivity.csv (sensibilité), rapport console.
+L'effort est décomposé en plusieurs fenêtres temporelles afin d'identifier les périodes les plus associées à la FC d'entrée au tir.
 
-Méthode
-Variables : x0, x1, x2 = gains de log-vitesse sur (60 dernières s, 60-120 s, reste de la boucle), identiques sur toutes les boucles ; ds = variation du setup par passage.
-Grille : x de −0,02 à +0,02 par pas de 0,01 (5³ combinaisons), ds de −3 à +3 s par pas de 1 s (7 valeurs) : 875 stratégies par format et spécification.
-Objectif : minimiser course_time(...)["time"] (vent prévu de chaque course).
-Contrainte : FC moyenne de ski prédite ≤ plafond P95 de l'athlète (hr_ski_ok) ; les stratégies rejetées sont comptées.
-Sensibilité : même recherche avec x_max = 0,01 / 0,02 / 0,03.
-Contrôles affichés : optimum sur une frontière de grille ; setup optimisé hors plage P1-P99 observée.
-Lecture des sorties
+Deux spécifications sont comparées :
+- **Spec A :** effets fixes course × boucle et athlète.
+- **Spec B :** centrage des variables au niveau athlète × course et effets fixes course × boucle.
 
-delta_time (s) et delta_faults sont des différences par rapport à la stratégie de référence (x = 0, ds = 0, c'est-à-dire l'allure et le setup moyens de l'athlète). dhr = variation de FC au tir en bpm.
+**Sortie :** `loops2.parquet` et rapport de régression.
 
-Limites (à assumer)
-Optima aux bords de grille par construction : plus la grille est large, plus l'optimum s'éloigne. Le modèle est monotone dans l'effort, donc « effort max » n'est pas un résultat, c'est une limite de la grille. Lire la sensibilité à x_max, pas l'optimum seul.
-Extrapolation : les valeurs de x et de ds aux extrémités sortent de la zone où les effets ont été estimés (vérifier la plage de setup affichée).
-Effets observationnels, non causaux : FC → tir, setup → tir, vitesse → FC.
-Contrainte de FC grossière : plafond = P95 de quelques moyennes par course, uniquement sur la FC moyenne de ski ; rien sur la fatigue ni sur la FC de fin de boucle.
-Stratégie uniforme : mêmes x sur toutes les boucles et même ds à chaque passage ; pas de modèle d'allure sur le profil du Col des Aiguilles.
-Pas d'incertitude : optimum déterministe, sans intervalle (spécification A vs B = seule mesure de robustesse).
+### `modele_tir.py` — Probabilité de réussite au tir
+
+Construit une régression logistique pour estimer la probabilité de toucher une cible.
+
+Les principales variables explicatives sont :
+- L'athlète.
+- La position de tir.
+- Le numéro du passage.
+- Le format de course.
+- Le vent à la station.
+- Le temps d'installation.
+- La fréquence cardiaque avant l'arrivée au pas de tir.
+
+Le modèle est évalué hors échantillon, en utilisant les étapes 1 à 7 pour l'entraînement et les étapes 8 et suivantes pour le test. Il est comparé à un modèle de référence utilisant uniquement l'identité de l'athlète.
+
+**Sortie :** `modele_tir.json`, contenant les paramètres nécessaires aux prédictions.
+
+### `modele_course.py` — Simulation des performances
+
+Combine plusieurs briques :
+1. Modèle du temps de ski par athlète et format.
+2. Estimation des temps passés au pas de tir.
+3. Modélisation de la relation entre vitesse et fréquence cardiaque.
+4. Prédiction des fautes à partir du modèle de tir.
+5. Estimation du temps total de course.
+
+Le simulateur permet de modifier l'allure et le temps d'installation afin d'estimer leurs conséquences sur le temps final et le nombre de fautes.
+
+Il intègre également une composante de variabilité des performances pour les simulations Monte-Carlo.
+
+**Sortie :** rapport de validation et fonctions de simulation utilisées par l'optimiseur.
+
+### `optim_course.py` — Optimisation de la stratégie
+
+Recherche la combinaison d'allure et de temps d'installation qui minimise le temps de course attendu.
+
+Les variables testées sont :
+- `x0`, `x1`, `x2` : variations de vitesse sur les différentes fenêtres de la boucle.
+- `ds` : variation du temps d'installation par passage.
+
+Une grille de 875 stratégies est évaluée pour chaque format et chaque spécification cardiaque.
+
+L'optimisation est réalisée sous une contrainte de fréquence cardiaque moyenne de ski, définie à partir du P95 historique d'Åkerman.
+
+**Sorties :**
+- `optim_course_results.csv`
+- `optim_course_sensitivity.csv`
+
+### `rapport_strategie.py` — Synthèse des recommandations
+
+Traduit les résultats de l'optimisation en recommandations lisibles.
+
+Pour chaque format, le rapport présente notamment :
+- Les gains de temps prédits.
+- L'évolution attendue des fautes.
+- L'effet des variations d'allure et du temps d'installation.
+- La comparaison entre les spécifications A et B.
+
+**Sortie :** `rapport_strategie.txt`.
+
+## 5. Résultats de l'optimisation
+
+Les résultats suivants correspondent aux stratégies optimales trouvées avec la grille initiale.
+
+| Course | Gain prédit (Spec A) | Variation des fautes | Allure | Installation |
+|---|---:|---:|---:|---:|
+| Individuelle | −56,7 s | −0,16 | +2 % | +3 s |
+| Sprint | −30,9 s | +0,19 | +2 % | −3 s |
+| Poursuite | −40,0 s | +0,40 | +2 % | −3 s |
+| Mass Start | −47,9 s | +0,38 | +2 % | −3 s |
+
+Les gains sont exprimés par rapport à la stratégie de référence (allure et temps d'installation habituels).
+
+L'analyse de sensibilité montre que l'optimiseur sélectionne systématiquement la borne supérieure de l'allure testée. Les valeurs obtenues ne représentent donc pas nécessairement des optima réels.
+
+## 6. Présentation destinée au coureur
+
+Le projet comprend également une présentation PowerPoint destinée directement à Alvar Åkerman :
+
+**`Briefing_Alvar_Akerman.pptx`**
+
+Ce document traduit les résultats des modèles en recommandations opérationnelles :
+- Gestion de l'effort avant le tir.
+- Adaptation du temps d'installation aux conditions de tir.
+- Stratégie spécifique à chaque format.
+- Repères de fréquence cardiaque.
+
+La présentation est conçue pour être compréhensible et utilisable par le coureur, sans nécessiter de connaissances en modélisation statistique.
+
+## 7. Limites générales
+
+Les modèles reposent sur des données observationnelles : les relations identifiées ne démontrent pas de causalité.
+
+L'optimisation présente plusieurs simplifications :
+- La fatigue cumulative entre les boucles et entre les courses n'est pas explicitement modélisée.
+- Le profil spécifique du Col des Aiguilles n'est pas intégré au modèle de performance en ski.
+- L'incertitude sur les paramètres n'est pas entièrement propagée dans les simulations.
+- L'objectif optimisé est le temps de course, et non directement la probabilité de terminer dans le top 10 du classement général.
+
+Les résultats doivent donc être interprétés comme des scénarios comparatifs et des aides à la décision, plutôt que comme des prédictions garanties.
+
+## 8. Utilisation de l'IA
+
+L'IA a été utilisée tout au long du projet dans le cadre d'un dialogue constant visant à confronter, vérifier et mettre en œuvre les idées proposées.
+
+Les choix méthodologiques, les orientations du projet et les pistes d'analyse ont été discutés avec l'IA, qui a également contribué à leur vérification et à leur amélioration. **L'ensemble du code a été écrit par l'IA**, à partir des consignes, des idées et des arbitrages définis au cours de ces échanges.
+
+Elle a également été utilisée pour le nettoyage et la documentation des scripts, l'ajout de diagnostics et la rédaction du README.
